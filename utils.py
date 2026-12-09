@@ -16,7 +16,6 @@ from dateutil.relativedelta import relativedelta
 #warnings.simplefilter(action="ignore", category=SettingWithCopyWarning)
 warnings.simplefilter(action='ignore', category=FutureWarning)
 warnings.simplefilter(action='ignore', category=pd.errors.PerformanceWarning)
-warnings.filterwarnings("ignore")
 
 copy_to_file_array = {
     "rsi_buy_p1": 0,
@@ -72,15 +71,19 @@ def print_date(date):
     print(str(date),end='\r')
     return
 
-def get_subset(df,start_date,end_date):
+def get_subset(df, start_date, end_date):
     df_temp = df.copy()
-    df_temp['date2'] = pd.to_datetime(df_temp['date'],format="%d-%m-%Y")  
-    df_temp = df_temp.loc[(df_temp['date2'] >= pd.to_datetime(start_date,format="%d-%m-%Y")) &
-                          (df_temp['date2'] <= pd.to_datetime(end_date,format="%d-%m-%Y"))]
-    start_date = df_temp['date2'][0].strftime('%d-%m-%Y')
-    end_date = df_temp['date2'][-1].strftime('%d-%m-%Y')
-    df_temp = df_temp.drop(['date2'],axis=1)
-    return df_temp, start_date, end_date
+    date_values = pd.to_datetime(df_temp["date"], format="%d-%m-%Y")
+    start_dt = pd.to_datetime(start_date, format="%d-%m-%Y")
+    end_dt = pd.to_datetime(end_date, format="%d-%m-%Y")
+    mask = date_values.between(start_dt, end_dt, inclusive="both")
+    df_temp = df_temp.loc[mask].copy()
+    if df_temp.empty:
+        raise ValueError(f"No rows found between {start_date} and {end_date}.")
+    selected_dates = pd.to_datetime(df_temp["date"], format="%d-%m-%Y")
+    actual_start = selected_dates.iloc[0].strftime("%d-%m-%Y")
+    actual_end = selected_dates.iloc[-1].strftime("%d-%m-%Y")
+    return df_temp, actual_start, actual_end
 
 def set_date_yyyymmdd(date):
     for i in range(date.shape[0]):
@@ -93,103 +96,54 @@ class StopExecution(Exception):
     def _render_traceback_(self):
         pass
 
-def get_html(df_reco, model_name_g):   
-    print(df_reco)
-    df_date = df_reco.iloc[[-1]] #CHANGE
-    email_date1 = df_date['date'][0]
-    email_date2 = pd.to_datetime(email_date1,format='%d-%m-%Y').strftime('%b %d %Y')
-    df_date.replace('',np.nan,inplace=True)
-    df_date.dropna(how='all', axis=1, inplace=True)
-    df_date = df_date.drop(['date'], axis=1)
-   
-    table_style = "style='border-collapse:collapse;'"
+def get_html(df_reco, model_name_g):
+    if df_reco.empty:
+        raise ValueError("Cannot create an email summary because the recommendation table is empty.")
 
-    html = f"""
+    df_date = df_reco.iloc[[-1]].copy()
+    email_date1 = df_date["date"].iloc[0]
+    email_date2 = pd.to_datetime(email_date1, format="%d-%m-%Y").strftime("%b %d %Y")
+    df_date = df_date.replace("", np.nan).dropna(how="all", axis=1).drop(columns=["date"])
+
+    html_parts = [f"""
     <html>
         <head>
             <style>
-                p {{
-                    color:#1E6086;
-                }}
-
-                table {{
-                    border-collapse:collapse;
-                }}
-
-                th {{
-                    border:1px solid #dddddd;
-                    background-color:#333333;
-                    color:#dddddd;
-                    padding-left:3px;
-                    padding-right:3px;
-                    text-align:center;
-                }}
-
-                td {{
-                    border:1px solid black;
-                    padding-left:3px;
-                    padding-right:3px;
-                    text-align:left;
-                }}
-
-                .buy-row td {{
-                    background-color:#D1F1DA;
-                }}
-
-                .sell-row td {{
-                    background-color:#FBD6D2;
-                }}
+                p {{ color:#1E6086; }}
+                table {{ border-collapse:collapse; }}
+                th {{ border:1px solid #dddddd; background-color:#333333; color:#dddddd;
+                      padding-left:3px; padding-right:3px; text-align:center; }}
+                td {{ border:1px solid black; padding-left:3px; padding-right:3px; text-align:left; }}
+                .buy-row td {{ background-color:#D1F1DA; }}
+                .sell-row td {{ background-color:#FBD6D2; }}
             </style>
         </head>
-
         <body>
             Please find below the {model_name_for_email[model_name_g]} model output
             for {email_date2}.<br><br>
-    """
+    """]
 
-    scrip_count = df_date.shape[1]
-
-    if scrip_count == 0:
-        html += "<br>No signals"
+    if df_date.shape[1] == 0:
+        html_parts.append("<br>No signals")
     else:
-        html += f"""
-        <table {table_style}>
-            <tr>
-                <th>sl. no.</th>
-                <th>scrip</th>
-                <th>signal</th>
-            </tr>
-        """
-
-        for i in range(scrip_count):
-            signal = str(df_date.iloc[0, i]).lower()
+        html_parts.append("<table style='border-collapse:collapse;'><tr><th>sl. no.</th><th>scrip</th><th>signal</th></tr>")
+        for index, (scrip, value) in enumerate(df_date.iloc[0].items(), start=1):
+            signal = str(value).lower()
             row_class = "buy-row" if signal == "buy" else "sell-row"
+            html_parts.append(
+                f'<tr class="{row_class}"><td>{index}</td><td>{scrip}</td><td>{signal}</td></tr>'
+            )
+        html_parts.append("</table>")
 
-            html += f"""
-            <tr class="{row_class}">
-                <td>{i + 1}</td>
-                <td>{df_date.columns[i]}</td>
-                <td>{signal}</td>
-            </tr>
-            """
-
-        html += "</table>"
-
-    html += """
-        <br>
-        <p>* from pc</p>
-        </body>
-    </html>
-    """
-
-    return html, email_date2
+    html_parts.append("<br><p>* from pc</p></body></html>")
+    return "\n".join(html_parts), email_date2
 
 def save_html(html, email_date, model_name_g):
-    file = open(model_name_g+"_"+email_date+".html","w")
-    file.write(html)
-    file.close()
-    return
-    
+    filename = f"{model_name_g}_{email_date}.html"
+    with open(filename, "w", encoding="utf-8") as output_file:
+        output_file.write(html)
+    return filename
+
 def send_email(html, email_date, model_name_g):
 
     # Read credentials from GitHub Secrets (environment variables)
@@ -245,54 +199,58 @@ def send_email(html, email_date, model_name_g):
     return True
     
 def send_email_attachment(html, email_date, model_name_g):
-    file = open(model_name_g+"_"+email_date+".html","w")
-    file.write(html)
-    file.close()    
-    
-    file2 = open("results/"+model_name_g+"_result.html","w")
-    file2.write(html)
-    file2.close()    
-    
-    sender_email       = "noreply@planurfinances.com"
-    receiver_email     = "hassan.sameer2000@gmail.com" #"hassan.sameer2000@gmail.com,sameer.hassan@iiml.org"
-    password           = "chadwicK*7"
+    """Send the report as an HTML attachment using GitHub Actions secrets."""
+    sender_email = os.environ["EMAIL_FROM"]
+    receiver_email = os.environ["EMAIL_TO"]
+    username = os.environ["SMTP_USERNAME"]
+    password = os.environ["SMTP_PASSWORD"].replace(" ", "")
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
+    smtp_port = int(os.environ.get("SMTP_PORT", "465"))
+    receiver_emails = [item.strip() for item in receiver_email.split(",") if item.strip()]
 
-    message            = MIMEMultipart("alternative")
-    message["Subject"] = model_name_for_email[model_name_g]+" model output for "+email_date
-    message["From"]    = sender_email
-    message["To"]      = receiver_email
-    part2              = MIMEText("Please check attached for output on "+email_date, "html")
-    message.attach(part2)
-    
-    f = model_name_g+"_"+email_date+".html"
-    with open(f, "rb") as fil:
-        part1 = MIMEApplication(
-            fil.read(),
-            Name=basename(f)
-        )
-    part1['Content-Disposition'] = 'attachment; filename="%s"' % basename(f)
-    message.attach(part1)
-    
-    # Create secure connection with server and send email
-    context         = ssl.create_default_context()
-    #with smtplib.SMTP_SSL("sg2plcpnl0217.prod.sin2.secureserver.net", 465, context=context) as server:
-    with smtplib.SMTP_SSL("sg2plzcpnl506337.prod.sin2.secureserver.net", 465, context=context) as server:
-        server.login(sender_email, password)
-        server.sendmail(sender_email, receiver_email.split(','), message.as_string())
-        server.quit()
-    os.remove(model_name_g+"_"+email_date+".html")
-    print("Email sent")
-    return
+    filename = f"{model_name_g}_{email_date}.html"
+    os.makedirs("results", exist_ok=True)
+    results_path = os.path.join("results", f"{model_name_g}_result.html")
+
+    with open(filename, "w", encoding="utf-8") as output_file:
+        output_file.write(html)
+    with open(results_path, "w", encoding="utf-8") as output_file:
+        output_file.write(html)
+
+    message = MIMEMultipart("mixed")
+    message["Subject"] = f"{model_name_for_email[model_name_g]} model output for {email_date}"
+    message["From"] = sender_email
+    message["To"] = ", ".join(receiver_emails)
+    message.attach(MIMEText(f"Please check the attached report for {email_date}.", "html", "utf-8"))
+
+    with open(filename, "rb") as attachment_file:
+        attachment = MIMEApplication(attachment_file.read(), _subtype="html")
+    attachment.add_header("Content-Disposition", "attachment", filename=os.path.basename(filename))
+    message.attach(attachment)
+
+    context = ssl.create_default_context()
+    try:
+        with smtplib.SMTP_SSL(smtp_host, smtp_port, context=context, timeout=30) as server:
+            server.login(username, password)
+            server.sendmail(sender_email, receiver_emails, message.as_string())
+    finally:
+        if os.path.exists(filename):
+            os.remove(filename)
+
+    print("Email with attachment sent successfully")
+    return True
 
 def append_to_file(df, filename, filetype, append_to_analysis_consolidated):
-    if (append_to_analysis_consolidated == True):
-        if (os.path.isfile(filename+filetype)):
-            df_temp = pd.read_csv(filename+filetype)
-            df_temp = df_temp._append(df)
-            df_temp.to_csv(filename+filetype,index=False)
-        else:
-            df.to_csv(filename+filetype,index=False)
-    return
+    if not append_to_analysis_consolidated:
+        return
+
+    path = filename + filetype
+    if os.path.isfile(path):
+        existing = pd.read_csv(path)
+        combined = pd.concat([existing, df], ignore_index=True)
+    else:
+        combined = df.copy()
+    combined.to_csv(path, index=False)
 
 def run_test(start_date_first, start_date_last, start_month_inc_g, end_month_inc_g, thread_id, cumu_start_date_count, 
              model_name_g, invest_g, copy_to_file_array, last_date_g, append_to_analysis_consolidated=True, end_month_inc_multiply_g=True):
@@ -778,95 +736,96 @@ def get_next_dates(start_date, end_date, last_date_g, start_month_inc_g, end_mon
     
     return start_date, end_date, break_status
 
-def get_arguments(start_date_g, start_month_inc_g, end_month_inc_g, count_thread_g, last_date_g, model_name_g, invest_g, copy_to_file_array, append_to_analysis_consolidated, end_month_inc_multiply_g):
+def get_arguments(start_date_g, start_month_inc_g, end_month_inc_g, count_thread_g,
+                  last_date_g, model_name_g, invest_g, copy_to_file_array,
+                  append_to_analysis_consolidated, end_month_inc_multiply_g):
     args = []
     start_date = start_date_g
-    end_date   = (pd.to_datetime(start_date, format='%d-%m-%Y') + 
-                                   relativedelta(months=end_month_inc_g,days=-1)).strftime('%d-%m-%Y')
-   
-    date_combo = pd.DataFrame(columns=['start_date','end_date'])
-    while (1):
-        date_combo = date_combo._append(pd.Series([start_date, end_date],index=date_combo.columns),ignore_index=True)
-        start_date, end_date, break_status = get_next_dates(start_date, end_date, last_date_g, start_month_inc_g, end_month_inc_g, end_month_inc_multiply_g)
-        if break_status == True:
+    end_date = (pd.to_datetime(start_date, format="%d-%m-%Y") +
+                relativedelta(months=end_month_inc_g, days=-1)).strftime("%d-%m-%Y")
+
+    date_rows = []
+    while True:
+        date_rows.append((start_date, end_date))
+        start_date, end_date, break_status = get_next_dates(
+            start_date, end_date, last_date_g, start_month_inc_g,
+            end_month_inc_g, end_month_inc_multiply_g
+        )
+        if break_status:
             break
-    #date_combo['count_months'] = round(((pd.to_datetime(date_combo['end_date'],format="%d-%m-%Y")-
-    #                                     pd.to_datetime(date_combo['start_date'],format="%d-%m-%Y"))// np.timedelta64(1, 'M'))+1,0)
-    start = pd.to_datetime(date_combo['start_date'], format="%d-%m-%Y")
-    end   = pd.to_datetime(date_combo['end_date'], format="%d-%m-%Y")
-    date_combo['count_months'] = ((end.dt.year - start.dt.year) * 12 + (end.dt.month - start.dt.month) + 1)
-    date_combo['count_months'] = round(date_combo['count_months']/12,0)*12
-    date_combo['count_combos'] = 1
+
+    date_combo = pd.DataFrame(date_rows, columns=["start_date", "end_date"])
+    start = pd.to_datetime(date_combo["start_date"], format="%d-%m-%Y")
+    end = pd.to_datetime(date_combo["end_date"], format="%d-%m-%Y")
+    date_combo["count_months"] = ((end.dt.year - start.dt.year) * 12 + (end.dt.month - start.dt.month) + 1)
+    date_combo["count_months"] = (date_combo["count_months"] / 12).round(0) * 12
+    date_combo["count_combos"] = 1
     print(date_combo)
 
-    #combo_length = date_combo['count_months'].sum()
-    #count_dates_per_thread = max(1,int(combo_length/count_thread))
-    #print("Number of combos: "+str(combo_length))
-    #print("Number of combos per thread: "+str(count_dates_per_thread))
-    
-    combo_count = date_combo['count_combos'].sum()
-    count_dates_per_thread = max(1,int(combo_count/count_thread_g))
-    print("Number of combos: "+str(combo_count))
-    print("Number of combos per thread: "+str(count_dates_per_thread))
-        
-    start_date_count = pd.DataFrame(date_combo['start_date'].drop_duplicates())
-    start_date_count = start_date_count.reset_index(drop=True)
-    start_date_count['count1'] = 0 # month count
-    start_date_count['count2'] = 0 # combo count
-    for i in range(start_date_count.shape[0]):
-        count1 = 0
-        count2 = 0 
-        for j in range(date_combo.shape[0]):
-            if (start_date_count['start_date'][i] == date_combo['start_date'][j]):
-                count1 = count1+date_combo['count_months'][j]
-                count2 = count2+1 
-        start_date_count['count1'][i] = count1
-        start_date_count['count2'][i] = count2 
-    #max_start_date_count = max(count_dates_per_thread, start_date_count['count1'].max())
-    max_start_date_count = max(count_dates_per_thread, start_date_count['count2'].max())
+    combo_count = int(date_combo["count_combos"].sum())
+    count_dates_per_thread = max(1, int(combo_count / count_thread_g))
+    print("Number of combos: " + str(combo_count))
+    print("Number of combos per thread: " + str(count_dates_per_thread))
+
+    start_date_count = (
+        date_combo.groupby("start_date", sort=False, as_index=False)
+        .agg(count1=("count_months", "sum"), count2=("count_combos", "sum"))
+    )
+    max_start_date_count = max(count_dates_per_thread, int(start_date_count["count2"].max()))
     print("Start date combos and months: ")
     print(start_date_count)
-    print("Max combos per thread: "+str(max_start_date_count))
-    
+    print("Max combos per thread: " + str(max_start_date_count))
+
     cumu_start_date_count1 = 0
-    cumu_start_date_count2 = 0 
-    start = start_date_count['start_date'][0]
+    cumu_start_date_count2 = 0
+    start = start_date_count["start_date"].iloc[0]
     thread_id = 1
-    for i in range(0,start_date_count.shape[0]):
-        cumu_start_date_count1 = cumu_start_date_count1 + start_date_count['count1'][i]
-        cumu_start_date_count2 = cumu_start_date_count2 + start_date_count['count2'][i]
-        #if ((cumu_start_date_count1 >= max_start_date_count) & (i<start_date_count.shape[0]-1)):
-        if ((cumu_start_date_count2 >= max_start_date_count) & (i<start_date_count.shape[0]-1)):
-            end = start_date_count['start_date'][i]
-            
-            args.append([start, end, start_month_inc_g, end_month_inc_g, thread_id, cumu_start_date_count2, 
-                         model_name_g, invest_g, copy_to_file_array, last_date_g, append_to_analysis_consolidated,end_month_inc_multiply_g])
-            start = start_date_count['start_date'][i+1]
-            thread_id = thread_id+1
+
+    for i in range(len(start_date_count)):
+        row = start_date_count.iloc[i]
+        cumu_start_date_count1 += row["count1"]
+        cumu_start_date_count2 += row["count2"]
+        if cumu_start_date_count2 >= max_start_date_count and i < len(start_date_count) - 1:
+            end = row["start_date"]
+            args.append([
+                start, end, start_month_inc_g, end_month_inc_g, thread_id,
+                int(cumu_start_date_count2), model_name_g, invest_g,
+                copy_to_file_array, last_date_g, append_to_analysis_consolidated,
+                end_month_inc_multiply_g,
+            ])
+            start = start_date_count["start_date"].iloc[i + 1]
+            thread_id += 1
             cumu_start_date_count1 = 0
             cumu_start_date_count2 = 0
-            
-    args.append([start,start_date_count['start_date'][i],start_month_inc_g,end_month_inc_g,thread_id,cumu_start_date_count2,
-                 model_name_g,invest_g,copy_to_file_array,last_date_g,append_to_analysis_consolidated,end_month_inc_multiply_g])
-    return args 
+
+    final_end = start_date_count["start_date"].iloc[-1]
+    args.append([
+        start, final_end, start_month_inc_g, end_month_inc_g, thread_id,
+        int(cumu_start_date_count2), model_name_g, invest_g,
+        copy_to_file_array, last_date_g, append_to_analysis_consolidated,
+        end_month_inc_multiply_g,
+    ])
+    return args
 
 def duplicate_files(filename, filetype, count, start_from=1):
-    print("                                                                      ",end='\r')
-    print("Duplicating files: "+filename,end='\r')
-    for index_id in range(start_from,count+start_from):
-        pd.read_csv(filename+filetype).to_csv(filename+str(index_id)+filetype,index=False)
-    return
+    print("Duplicating files: " + filename)
+    source = pd.read_csv(filename + filetype)
+    for index_id in range(start_from, count + start_from):
+        source.to_csv(filename + str(index_id) + filetype, index=False)
 
 def consolidate_files(filename, filetype, count, start_from=1):
-    print("                                                                      ",end='\r')
-    print("Consolidating files: "+filename,end='\r')
-    df_temp2 = pd.DataFrame()
-    for index_id in range(start_from,count+start_from):
-        if (os.path.isfile(filename+str(index_id)+filetype)):
-            df_temp1 = pd.read_csv(filename+str(index_id)+filetype)
-            df_temp2 = df_temp2._append(df_temp1)
-        df_temp2.to_csv(filename+filetype,index=False)
-    return
+    print("Consolidating files: " + filename)
+    frames = []
+    for index_id in range(start_from, count + start_from):
+        path = filename + str(index_id) + filetype
+        if os.path.isfile(path):
+            frames.append(pd.read_csv(path))
+
+    if frames:
+        consolidated = pd.concat(frames, ignore_index=True)
+    else:
+        consolidated = pd.DataFrame()
+    consolidated.to_csv(filename + filetype, index=False)
 
 def delete_files(filename, filetype, count, start_from=1):
     print("                                                                      ",end='\r')
