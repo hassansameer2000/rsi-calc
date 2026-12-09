@@ -28,7 +28,7 @@ def download_data(start_date,end_date):
     name_scrip         = np.array([f"{col}.BO" if str(col).isdigit() else f"{col}.NS" for col in df.columns])
     data               = yf.download(name_scrip[1:count_scrip+1].tolist(), 
                                     start=start_date,end=end_date,auto_adjust=False)['Close']
-    print(data.head())
+    print(data.tail())
     #step = 100
     #data = pd.DataFrame()
     #for i in range(0,count_scrip,step):
@@ -62,7 +62,7 @@ def download_data(start_date,end_date):
         data = data.ffill()
         data = data.replace(np.nan, '', regex=True)
         data.to_csv("rsi_data.csv",index=False)
-        print(data.head())
+        print(data.tail())
         return True
 
 def get_buy_signal(df):
@@ -101,7 +101,7 @@ def get_recommendation():
     print("******* getting rsi ******** ")
 
     df_data = pd.read_csv("rsi_data.csv")
-    print(df_data.head())
+    print(df_data.tail())
     #df_data = df_data[df_data['date'] <= (pd.to_datetime(last_date_g, format='%d-%m-%Y')).strftime('%Y-%m-%d')] # OFF FOR DAILY RUN
     df_data['date'] = (pd.to_datetime(df_data['date'], format='%Y-%m-%d')).dt.strftime('%d-%m-%Y') #from CSV file
     df_data.index = df_data['date']
@@ -125,7 +125,7 @@ def get_recommendation():
 
     #print(df_rsi)
     df_rsi.to_csv('rsi_values.csv',index=False)
-    print(df_rsi.head())
+    print(df_rsi.tail())
 
     # GET BUY/SELL RECOMMENDATION BASED ON MIN-MAX THRESHOLD CROSSOVERS
     print("******* getting buy/sell reco ******** ")
@@ -148,14 +148,14 @@ def get_recommendation():
 
     #print(df_reco)
     df_reco.to_csv('rsi_reco_all.csv',index=False)
-    print(df_reco.head())
+    print(df_reco.tail())
 
     print("******* Removing duplicate recommendations ******** ")
     df_reco2 = df_reco.copy()
     for col in df_reco.columns[1:]:
         df_reco[col] = df_reco2[col].where(df_reco2[col] != df_reco2[col].shift(1), '')
     df_reco.to_csv("rsi_reco.csv", index=False)
-    print(df_reco.head())
+    print(df_reco.tail())
 
     print("******* Getting reco counts by date ******** ")
     df_reco2 = df_reco.copy()
