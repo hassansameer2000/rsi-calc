@@ -340,7 +340,7 @@ def run_test(start_date_first, start_date_last, start_month_inc_g, end_month_inc
 
         df_sgn1 = df_reco.copy()
         df_sgn1  = df_sgn1.replace('', np.nan, regex=True)
-        df_sgn1 = df_sgn1.fillna(method='ffill')
+        df_sgn1 = df_sgn1.ffill()
         #df_sgn1.to_csv(model_name_g+'_sgn1'+str(thread_id)+'.csv')
 
         # GET ONLY THE FIRST INSTANCE IN A SERIES OF BUY/SELL RECO
@@ -389,7 +389,7 @@ def run_test(start_date_first, start_date_last, start_month_inc_g, end_month_inc
             scrip = print_scrip(scrips,scrip_index,scrip_count)
             df_temp = pd.DataFrame()
             df_temp['sgn3'] = df_sgn3.iloc[:, scrip_index+1]
-            df_temp['sgn4'] = df_temp['sgn3'].fillna(method='ffill')
+            df_temp['sgn4'] = df_temp['sgn3'].ffill()
             df_sgn4[scrip] = df_temp['sgn4']
 
         #df_sgn4.to_csv(model_name_g+'_sgn4'+str(thread_id)+'.csv')
@@ -891,7 +891,7 @@ def support(df_low, sr_lead_period_g, sr_lag_period_g):
                                             ''))
     df_low['support'] = df_low['support'].apply(pd.to_numeric)
     df_low['support'] = df_low['support'].replace('', np.nan, regex=True)
-    df_low['support'] = df_low['support'].fillna(method='ffill')
+    df_low['support'] = df_low['support'].ffill()
     df_low['support'] = df_low['support'].replace(np.nan, '', regex=True)
     return df_low['support']
 
@@ -911,7 +911,7 @@ def resistance(df_high, sr_lead_period_g, sr_lag_period_g):
                                                   ''))
     df_high['resistance'] = df_high['resistance'].apply(pd.to_numeric)
     df_high['resistance'] = df_high['resistance'].replace('', np.nan, regex=True)
-    df_high['resistance'] = df_high['resistance'].fillna(method='ffill')
+    df_high['resistance'] = df_high['resistance'].ffill()
     df_high['resistance'] = df_high['resistance'].replace(np.nan, '', regex=True)
     return df_high['resistance']
 
