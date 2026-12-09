@@ -1,6 +1,7 @@
 name: rsi-calc
 
 on:
+  # Runs at 20:20 IST
   schedule:
     - cron: "20 20 * * *"
       timezone: "Asia/Kolkata"
