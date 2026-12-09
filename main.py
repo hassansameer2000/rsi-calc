@@ -59,7 +59,7 @@ def download_data(start_date,end_date):
             data.drop(data.tail(1).index,inplace=True)  
         data = data.replace('', np.nan, regex=True)
         data.dropna(axis=0, inplace=True, thresh=2)
-        data = data.fillna(method='ffill')
+        data = data.ffill()
         data = data.replace(np.nan, '', regex=True)
         data.to_csv("rsi_data.csv",index=False)
         return True
