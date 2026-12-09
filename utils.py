@@ -135,7 +135,7 @@ def get_html(df_reco, model_name_g):
             )
         html_parts.append("</table>")
 
-    html_parts.append("<br><p>* from pc</p></body></html>")
+    html_parts.append("<br><p>* from server</p></body></html>")
     return "\n".join(html_parts), email_date2
 
 def save_html(html, email_date, model_name_g):
