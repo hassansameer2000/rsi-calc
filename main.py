@@ -123,6 +123,7 @@ def get_recommendation():
 
     #print(df_rsi)
     df_rsi.to_csv('rsi_values.csv',index=False)
+    print(df_rsi.head())
 
     # GET BUY/SELL RECOMMENDATION BASED ON MIN-MAX THRESHOLD CROSSOVERS
     print("******* getting buy/sell reco ******** ")
@@ -145,6 +146,7 @@ def get_recommendation():
 
     #print(df_reco)
     df_reco.to_csv('rsi_reco_all.csv',index=False)
+    print(df_reco.head())
 
     print("******* Removing duplicate recommendations ******** ")
     df_reco2 = df_reco.copy()
