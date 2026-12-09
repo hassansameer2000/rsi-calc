@@ -1,0 +1,7 @@
+numpy
+pandas
+pandas-ta==0.4.71b0
+yfinance
+python-dateutil
+pyxirr
+openpyxl
