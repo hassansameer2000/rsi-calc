@@ -93,7 +93,8 @@ class StopExecution(Exception):
     def _render_traceback_(self):
         pass
 
-def get_html(df_reco, model_name_g):    
+def get_html(df_reco, model_name_g):   
+    print(df_reco)
     df_date = df_reco.iloc[[-1]] #CHANGE
     email_date1 = df_date['date'][0]
     email_date2 = pd.to_datetime(email_date1,format='%d-%m-%Y').strftime('%b %d %Y')
