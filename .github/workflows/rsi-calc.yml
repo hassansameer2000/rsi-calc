@@ -1,12 +1,9 @@
 name: rsi-calc
 
 on:
-  # Runs at 20:20 IST
   schedule:
     - cron: "20 20 * * 1-5" 
       timezone: "Asia/Kolkata"
-
-  # Allows manual execution for testing
   workflow_dispatch:
 
 permissions:
