@@ -7,168 +7,223 @@ import pandas_ta as pta
 import datetime as dt
 import warnings
 import yfinance as yf
-from dateutil.relativedelta import relativedelta 
 
 #warnings.simplefilter(action="ignore", category=SettingWithCopyWarning)
 warnings.simplefilter(action='ignore', category=FutureWarning)
 warnings.simplefilter(action='ignore', category=pd.errors.PerformanceWarning)
-warnings.filterwarnings("ignore")
 
-import sys
+import time
 #sys.path.insert(1,'../../../../')
 import utils # type: ignore
 
-def download_data(start_date,end_date):
-    df                 = pd.read_csv("scrips_latest.csv")
-    df                 = df.replace(np.nan, '', regex=True)
-    count_input_scrip  = df.shape[1]-1
+def download_data(start_date, end_date):
+    """Download close prices for the configured watchlist and save rsi_data.csv.
 
-    count_scrip        = df.shape[1]-1
-    #name_scrip         = df.columns.values+".NS"
-    name_scrip         = np.array([f"{col}.BO" if str(col).isdigit() else f"{col}.NS" for col in df.columns])
-    data               = yf.download(name_scrip[1:count_scrip+1].tolist(), 
-                                    start=start_date,end=end_date,auto_adjust=False)['Close']
-    print(data.tail())
-    #step = 100
-    #data = pd.DataFrame()
-    #for i in range(0,count_scrip,step):
-    #    print("downloading scrips "+str(i+1)+" to "+str(i+step))
-    #    tickers = name_scrip[i+1:i+step+1].tolist()
-    #    data_temp      = yf.download(tickers,start=model_start_date,end=test_end_date)['Close']
-    #    data = pd.concat([data, data_temp],axis=1,join="outer")
-    data.columns       = data.columns.str[0:-3]
-    count_output_scrip = data.shape[1]
-    
-    if count_output_scrip < count_input_scrip: #date is index in output
+    The download period is deliberately unchanged: the existing RSI/recommendation
+    history continues to be rebuilt from the configured start date on each run.
+    """
+    watchlist = pd.read_csv("scrips_latest.csv")
+    if watchlist.empty or len(watchlist.columns) < 2:
+        raise ValueError("scrips_latest.csv must contain a date column and at least one stock column.")
+
+    # The first column is the date column; remaining headers are Yahoo symbols
+    # without the exchange suffix, matching the original file format.
+    scrips = [str(col).strip() for col in watchlist.columns[1:]]
+    if any(not scrip for scrip in scrips):
+        raise ValueError("scrips_latest.csv contains an empty stock-symbol column name.")
+
+    ticker_to_scrip = {
+        f"{scrip}.BO" if scrip.isdigit() else f"{scrip}.NS": scrip
+        for scrip in scrips
+    }
+    tickers = list(ticker_to_scrip)
+
+    close = None
+    missing_tickers = tickers
+    last_error = None
+
+    # Yahoo sometimes returns transient empty/partial responses. Retry a small
+    # number of times with backoff; do not proceed with an incomplete watchlist.
+    for attempt in range(1, 4):
+        try:
+            downloaded = yf.download(
+                tickers=tickers,
+                start=start_date,
+                end=end_date,
+                auto_adjust=False,
+                progress=False,
+                threads=True,
+                timeout=30,
+            )
+
+            if downloaded.empty:
+                raise RuntimeError("Yahoo Finance returned an empty price table.")
+
+            if isinstance(downloaded.columns, pd.MultiIndex):
+                close_level = None
+                for level in range(downloaded.columns.nlevels):
+                    if "Close" in downloaded.columns.get_level_values(level):
+                        close_level = level
+                        break
+                if close_level is None:
+                    raise KeyError("The Yahoo Finance response does not contain a Close-price field.")
+                close = downloaded.xs("Close", axis=1, level=close_level)
+            elif "Close" in downloaded.columns:
+                close = downloaded["Close"]
+            else:
+                raise KeyError("The Yahoo Finance response does not contain a Close-price field.")
+
+            if isinstance(close, pd.Series):
+                close = close.to_frame(name=tickers[0])
+
+            close.columns = [str(col) for col in close.columns]
+            missing_tickers = [ticker for ticker in tickers if ticker not in close.columns]
+            if not missing_tickers:
+                break
+            last_error = RuntimeError(
+                "Yahoo Finance omitted ticker(s): " + ", ".join(missing_tickers)
+            )
+        except Exception as exc:
+            last_error = exc
+            close = None
+
+        if attempt < 3:
+            wait_seconds = 2 ** (attempt - 1)
+            print(f"Yahoo Finance attempt {attempt} was incomplete: {last_error}. Retrying in {wait_seconds}s.")
+            time.sleep(wait_seconds)
+
+    if close is None or missing_tickers:
+        print(f"Price download failed. Missing ticker(s): {', '.join(missing_tickers)}. Details: {last_error}")
         return False
-    elif data.shape[0] <= 0: #no data from yfinance
+
+    # Rename exchange-qualified Yahoo tickers back to the input file's headers
+    # and keep the same stock-column order as scrips_latest.csv.
+    close = close.rename(columns=ticker_to_scrip)
+    close = close.loc[:, scrips]
+    if close.empty:
+        print("Yahoo Finance returned no price rows.")
         return False
-    else:
-        data           = data.round(2)
-        data['date']   = data.index
-        data['date']   = pd.to_datetime(data['date'],format="%Y-%m-%d").dt.strftime("%Y-%m-%d")
-        data           = data.reset_index(drop=True)
-        data           = data[data.columns.insert(0,"date")[0:data.columns.shape[0]]]
-        data           = data.replace(np.nan, '', regex=True)
-        data           = data.reset_index(drop=True)
-        
-        last_date = data['date'][data.shape[0]-1]
-        current_time = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        cut_off_time = last_date+" 20:00:00"
-        if (cut_off_time > current_time):
-            data.drop(data.tail(1).index,inplace=True)  
-        data = data.replace('', np.nan, regex=True)
-        data.dropna(axis=0, inplace=True, thresh=2)
-        data = data.ffill()
-        data = data.replace(np.nan, '', regex=True)
-        data.to_csv("rsi_data.csv",index=False)
-        print(data.tail())
-        return True
+
+    data = close.round(2).copy()
+    data.insert(0, "date", pd.to_datetime(data.index).strftime("%Y-%m-%d"))
+    data = data.reset_index(drop=True)
+
+    # Use India time explicitly. GitHub-hosted runners use UTC, unlike the
+    # laptop's local clock; this keeps the existing 8 PM India cutoff consistent.
+    last_date = data["date"].iloc[-1]
+    cutoff_time = pd.Timestamp(f"{last_date} 20:00:00")
+    current_time_ist = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+    if cutoff_time > current_time_ist:
+        data = data.iloc[:-1].copy()
+
+    if data.empty:
+        print("No completed trading-day rows remain after applying the 8 PM IST cutoff.")
+        return False
+
+    data = data.replace("", np.nan)
+    data = data.dropna(axis=0, thresh=2)
+    data = data.ffill()
+    data = data.replace(np.nan, "")
+    data.to_csv("rsi_data.csv", index=False)
+    print(f"Saved {len(data):,} rows for {len(scrips):,} stocks to rsi_data.csv.")
+    return True
 
 def get_buy_signal(df):
-    
-    df_temp = df.copy()
-    df_temp['<min'] = (df_temp['rsi']<rsi_low).astype(int)
-    df_temp['>min'] = (df_temp['rsi']>rsi_low).astype(int)   
-    df_temp['p1-p2 buy'] = df_temp['>min'].rolling(buy_p1+1).sum() - df_temp['>min'].rolling(buy_p2+1).sum()
-    df_temp['p2-p3 buy'] = df_temp['<min'].rolling(buy_p2+1).sum() - df_temp['<min'].rolling(buy_p3+1).sum()
-    df_temp['p3-0 buy']  = df_temp['>min'].rolling(buy_p3+1).sum() - df_temp['>min'].rolling(0+1).sum()
-    df_temp['buy'] = np.where((df_temp['p1-p2 buy'] > (buy_p1-buy_p2)*threshold) &
-                              (df_temp['p2-p3 buy'] > (buy_p2-buy_p3)*threshold) & 
-                              (df_temp['p3-0 buy']  >  (buy_p3-0)*threshold), 
-                                'buy','')
-    return df_temp['buy']
+    """Return the original rolling-window buy rule without building a temp DataFrame."""
+    rsi = pd.to_numeric(df["rsi"], errors="coerce")
+    below_min = rsi.lt(rsi_low).astype("int8")
+    above_min = rsi.gt(rsi_low).astype("int8")
+
+    p1_p2 = above_min.rolling(buy_p1 + 1).sum() - above_min.rolling(buy_p2 + 1).sum()
+    p2_p3 = below_min.rolling(buy_p2 + 1).sum() - below_min.rolling(buy_p3 + 1).sum()
+    p3_0 = above_min.rolling(buy_p3 + 1).sum() - above_min.rolling(1).sum()
+
+    buy_mask = (
+        (p1_p2 > (buy_p1 - buy_p2) * threshold)
+        & (p2_p3 > (buy_p2 - buy_p3) * threshold)
+        & (p3_0 > buy_p3 * threshold)
+    )
+    return pd.Series(np.where(buy_mask, "buy", ""), index=df.index, name="buy")
 
 def get_sell_signal(df):
-    
-    df_temp = df.copy()
-    df_temp['<max'] = (df_temp['rsi']<rsi_high).astype(int)
-    df_temp['>max'] = (df_temp['rsi']>rsi_high).astype(int)
-    df_temp['p1-p2 sell'] = df_temp['<max'].rolling(sell_p1+1).sum() - df_temp['<max'].rolling(sell_p2+1).sum()
-    df_temp['p2-p3 sell'] = df_temp['>max'].rolling(sell_p2+1).sum() - df_temp['>max'].rolling(sell_p3+1).sum()
-    df_temp['p3-0 sell']  = df_temp['<max'].rolling(sell_p3+1).sum() - df_temp['<max'].rolling(0+1).sum()
-    df_temp['sell'] = np.where((df_temp['p1-p2 sell'] > (sell_p1-sell_p2)*threshold) &
-                              (df_temp['p2-p3 sell']  > (sell_p2-sell_p3)*threshold) & 
-                              (df_temp['p3-0 sell']   > (sell_p3-0)*threshold), 
-                                'sell','')
-    return df_temp['sell']
+    """Return the original rolling-window sell rule without building a temp DataFrame."""
+    rsi = pd.to_numeric(df["rsi"], errors="coerce")
+    below_max = rsi.lt(rsi_high).astype("int8")
+    above_max = rsi.gt(rsi_high).astype("int8")
+
+    p1_p2 = below_max.rolling(sell_p1 + 1).sum() - below_max.rolling(sell_p2 + 1).sum()
+    p2_p3 = above_max.rolling(sell_p2 + 1).sum() - above_max.rolling(sell_p3 + 1).sum()
+    p3_0 = below_max.rolling(sell_p3 + 1).sum() - below_max.rolling(1).sum()
+
+    sell_mask = (
+        (p1_p2 > (sell_p1 - sell_p2) * threshold)
+        & (p2_p3 > (sell_p2 - sell_p3) * threshold)
+        & (p3_0 > sell_p3 * threshold)
+    )
+    return pd.Series(np.where(sell_mask, "sell", ""), index=df.index, name="sell")
 
 def get_recommendation():
-
-    start_time1 = dt.datetime.now().strftime("%H:%M:%S")
-
-    # GET RSI VALUES
+    """Calculate RSI/recommendations and send the latest daily email."""
     print("******* getting rsi ******** ")
 
-    df_data = pd.read_csv("rsi_data.csv")
-    print(df_data.tail())
-    #df_data = df_data[df_data['date'] <= (pd.to_datetime(last_date_g, format='%d-%m-%Y')).strftime('%Y-%m-%d')] # OFF FOR DAILY RUN
-    df_data['date'] = (pd.to_datetime(df_data['date'], format='%Y-%m-%d')).dt.strftime('%d-%m-%Y') #from CSV file
-    df_data.index = df_data['date']
+    df_data = pd.read_csv("rsi_data.csv", low_memory=False)
+    if df_data.empty or "date" not in df_data.columns:
+        raise ValueError("rsi_data.csv is empty or does not contain a date column.")
 
-    scrips = list(df_data.columns.values)
-    scrip_count = len(scrips)-1
+    df_data["date"] = pd.to_datetime(df_data["date"], format="%Y-%m-%d").dt.strftime("%d-%m-%Y")
+    df_data.index = df_data["date"]
+    scrips = list(df_data.columns[1:])
+    if not scrips:
+        raise ValueError("rsi_data.csv does not contain any stock-price columns.")
 
-    df_rsi = pd.DataFrame()
-    df_rsi['date'] = df_data['date']
-    df_rsi.index = df_rsi['date']
-
-    for scrip_index in range(0,scrip_count):
-        scrip = utils.print_scrip(scrips,scrip_index,scrip_count)
-        df_temp = pd.DataFrame()
-        df_temp['price'] = df_data.iloc[:, scrip_index+1]
-        if df_temp['price'].replace('', np.nan, regex=True).isnull().all():
-            df_rsi[scrip] = 0
+    # Build the RSI table from a column dictionary rather than inserting one
+    # DataFrame column at a time (which can fragment large pandas frames).
+    rsi_columns = {"date": df_data["date"]}
+    for scrip_index, scrip in enumerate(scrips, start=1):
+        utils.print_scrip(["date", *scrips], scrip_index - 1, len(scrips))
+        prices = pd.to_numeric(df_data[scrip].replace("", np.nan), errors="coerce")
+        valid_prices = prices.dropna()
+        if valid_prices.empty:
+            rsi_columns[scrip] = pd.Series(0, index=df_data.index, dtype="float64")
         else:
-            df_temp.dropna(subset=['price'], inplace=True)
-            df_rsi[scrip] = pta.rsi(pd.to_numeric(df_temp['price']), length=rsi_period_g)
+            rsi_values = pta.rsi(valid_prices, length=rsi_period_g)
+            rsi_columns[scrip] = rsi_values.reindex(df_data.index)
 
-    #print(df_rsi)
-    df_rsi.to_csv('rsi_values.csv',index=False)
-    print(df_rsi.tail())
+    df_rsi = pd.DataFrame(rsi_columns, index=df_data.index)
+    df_rsi.to_csv("rsi_values.csv", index=False)
 
-    # GET BUY/SELL RECOMMENDATION BASED ON MIN-MAX THRESHOLD CROSSOVERS
     print("******* getting buy/sell reco ******** ")
+    reco_columns = {"date": df_rsi["date"]}
+    for scrip_index, scrip in enumerate(scrips, start=1):
+        utils.print_scrip(["date", *scrips], scrip_index - 1, len(scrips))
+        rsi_values = df_rsi[scrip].dropna()
+        df_temp = pd.DataFrame({"rsi": rsi_values})
+        buy = get_buy_signal(df_temp)
+        sell = get_sell_signal(df_temp)
+        reco_columns[scrip] = buy + sell
 
-    df_reco = pd.DataFrame()
-    df_reco['date'] = df_rsi['date']
-    df_reco.index = df_reco['date']
-
-    for scrip_index in range(0,scrip_count):
-        scrip = utils.print_scrip(scrips,scrip_index,scrip_count)
-        df_temp = pd.DataFrame()
-        df_temp['rsi'] = df_rsi.iloc[:, scrip_index+1]
-        df_temp.dropna(subset=['rsi'], inplace=True)
-
-        df_temp['buy'] = get_buy_signal(df_temp)
-        df_temp['sell'] = get_sell_signal(df_temp)
-
-        df_temp['sgn1'] = df_temp['buy']+df_temp['sell']
-        df_reco[scrip] = df_temp['sgn1']
-
-    #print(df_reco)
-    df_reco.to_csv('rsi_reco_all.csv',index=False)
-    print(df_reco.tail())
+    df_reco = pd.DataFrame(reco_columns, index=df_rsi.index)
+    df_reco.to_csv("rsi_reco_all.csv", index=False)
 
     print("******* Removing duplicate recommendations ******** ")
-    df_reco2 = df_reco.copy()
-    for col in df_reco.columns[1:]:
-        df_reco[col] = df_reco2[col].where(df_reco2[col] != df_reco2[col].shift(1), '')
+    signal_columns = df_reco.columns[1:]
+    signals = df_reco.loc[:, signal_columns]
+    df_reco.loc[:, signal_columns] = signals.where(signals.ne(signals.shift(1)), "")
     df_reco.to_csv("rsi_reco.csv", index=False)
-    print(df_reco.tail())
 
     print("******* Getting reco counts by date ******** ")
-    df_reco2 = df_reco.copy()
-    df_reco2["buy_count"] = (df_reco2.iloc[:,1:] == "buy").sum(axis=1)
-    df_reco2["sell_count"] = (df_reco2.iloc[:,1:] == "sell").sum(axis=1)
-    df_reco2.iloc[:, [0, -2, -1]].to_csv("rsi_reco_count.csv", index=False)
+    signals = df_reco.iloc[:, 1:]
+    counts = pd.DataFrame({
+        "date": df_reco["date"],
+        "buy_count": signals.eq("buy").sum(axis=1),
+        "sell_count": signals.eq("sell").sum(axis=1),
+    })
+    counts.to_csv("rsi_reco_count.csv", index=False)
 
     print("******* Sending email ******** ")
-    html,date = utils.get_html(df_reco,model_name_g)
-    #utils.save_html(html,date,model_name_g)
-    utils.send_email(html,date,model_name_g) # ON FOR DAILY RUN
-    #utils.send_email_attachment(html,date,model_name_g)
-    print(html) # OFF FOR DAILY RUN
+    html, email_date = utils.get_html(df_reco, model_name_g)
+    utils.send_email(html, email_date, model_name_g)
+    print("Stock RSI email sent.")
     return
 
 # FLAGS TO CONTROL EXECUTION
