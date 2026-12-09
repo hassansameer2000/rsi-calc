@@ -2,7 +2,7 @@ name: Schedule Trigger Test
 
 on:
   schedule:
-    - cron: "*/3 * * * *"
+    - cron: "7,22,37,51 * * * *"
 
   workflow_dispatch:
 
@@ -17,5 +17,6 @@ jobs:
       - name: Confirm scheduled trigger
         run: |
           echo "Workflow triggered successfully"
-          echo "Event: ${{ github.event_name }}"
+          echo "Event: $GITHUB_EVENT_NAME"
+          echo "Actor: $GITHUB_ACTOR"
           date -u
