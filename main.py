@@ -28,7 +28,7 @@ def download_data(start_date,end_date):
     name_scrip         = np.array([f"{col}.BO" if str(col).isdigit() else f"{col}.NS" for col in df.columns])
     data               = yf.download(name_scrip[1:count_scrip+1].tolist(), 
                                     start=start_date,end=end_date,auto_adjust=False)['Close']
-    
+    print(data.head())
     #step = 100
     #data = pd.DataFrame()
     #for i in range(0,count_scrip,step):
