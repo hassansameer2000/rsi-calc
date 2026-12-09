@@ -1,4 +1,4 @@
-name: RSI Calculation
+name: rsi-calc
 
 on:
   schedule:
