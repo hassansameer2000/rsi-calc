@@ -36,7 +36,7 @@ jobs:
           python -m pip install -r requirements.txt
 
       # Execute stock analysis
-      - name: Run stock analysis
+      - name: Python RSI Calculation
         env:
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
