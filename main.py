@@ -62,6 +62,7 @@ def download_data(start_date,end_date):
         data = data.ffill()
         data = data.replace(np.nan, '', regex=True)
         data.to_csv("rsi_data.csv",index=False)
+        print(data.head())
         return True
 
 def get_buy_signal(df):
@@ -100,6 +101,7 @@ def get_recommendation():
     print("******* getting rsi ******** ")
 
     df_data = pd.read_csv("rsi_data.csv")
+    print(df_data.head())
     #df_data = df_data[df_data['date'] <= (pd.to_datetime(last_date_g, format='%d-%m-%Y')).strftime('%Y-%m-%d')] # OFF FOR DAILY RUN
     df_data['date'] = (pd.to_datetime(df_data['date'], format='%Y-%m-%d')).dt.strftime('%d-%m-%Y') #from CSV file
     df_data.index = df_data['date']
