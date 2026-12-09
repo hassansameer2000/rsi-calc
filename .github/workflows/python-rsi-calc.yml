@@ -1,4 +1,4 @@
-name: Python RSI Calculation
+name: RSI Calculation
 
 on:
   schedule:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  python-rsi-calc:
+  rsi-calc:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -35,7 +35,7 @@ jobs:
           python -m pip install -r requirements.txt
 
       # Execute stock analysis
-      - name: Python RSI Calculation
+      - name: RSI Calculation
         env:
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
