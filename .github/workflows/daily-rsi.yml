@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  run-stock-analysis:
+  python-rsi-calc:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
