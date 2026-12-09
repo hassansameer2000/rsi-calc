@@ -151,6 +151,7 @@ def get_recommendation():
     for col in df_reco.columns[1:]:
         df_reco[col] = df_reco2[col].where(df_reco2[col] != df_reco2[col].shift(1), '')
     df_reco.to_csv("rsi_reco.csv", index=False)
+    print(df_reco.head())
 
     print("******* Getting reco counts by date ******** ")
     df_reco2 = df_reco.copy()
