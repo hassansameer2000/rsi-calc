@@ -22,7 +22,7 @@ def download_data(start_date, end_date):
     The download period is deliberately unchanged: the existing RSI/recommendation
     history continues to be rebuilt from the configured start date on each run.
     """
-    #watchlist = pd.read_csv("scrips_latest.csv")
+    watchlist = pd.read_csv("scrips_latest.csv")
     #if watchlist.empty or len(watchlist.columns) < 2:
     #    raise ValueError("scrips_latest.csv must contain a date column and at least one stock column.")
 
