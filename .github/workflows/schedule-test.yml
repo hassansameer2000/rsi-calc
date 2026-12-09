@@ -2,7 +2,7 @@ name: Schedule Trigger Test
 
 on:
   schedule:
-    - cron: "7,22,37,51 * * * *"
+    - cron: "7,21,37,51 * * * *"
 
   workflow_dispatch:
 
