@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: rsi-calc
+  cancel-in-progress: false
+
 jobs:
   rsi-calc:
     runs-on: ubuntu-latest
