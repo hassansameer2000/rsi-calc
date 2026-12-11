@@ -2,8 +2,7 @@ name: rsi-calc
 
 on:
   schedule:
-    - cron: "5 20 * * 1-5" 
-      timezone: "Asia/Kolkata"
+    - cron: "35 14 * * 1-5" 
   workflow_dispatch:
 
 permissions:
